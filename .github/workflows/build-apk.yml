@@ -9,8 +9,20 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
-      - name: Giải nén project
-        run: unzip -q me_app_flutter (2).zip
+      - name: Giải nén project (tự tìm file zip)
+        run: |
+          echo "Các file trong repo:"; ls -la
+          zip_file="$(ls ./*.zip 2>/dev/null | head -1)"
+          if [ -z "$zip_file" ]; then
+            echo "KHÔNG THẤY FILE .zip Ở THƯ MỤC GỐC REPO"; exit 1
+          fi
+          echo "Dùng file: $zip_file"
+          unzip -q -o "$zip_file" -d project
+          pub="$(find project -name pubspec.yaml | head -1)"
+          if [ -z "$pub" ]; then
+            echo "KHÔNG THẤY pubspec.yaml TRONG FILE ZIP"; exit 1
+          fi
+          echo "APP_DIR=$(dirname "$pub")" >> "$GITHUB_ENV"
 
       - uses: actions/setup-java@v4
         with:
@@ -22,18 +34,18 @@ jobs:
           channel: stable
 
       - name: Tạo thư mục android
-        working-directory: me_app
+        working-directory: ${{ env.APP_DIR }}
         run: flutter create . --platforms=android --org com.me.app
 
       - name: Thêm quyền INTERNET
-        working-directory: me_app
+        working-directory: ${{ env.APP_DIR }}
         run: |
           f=android/app/src/main/AndroidManifest.xml
           grep -q 'android.permission.INTERNET' $f || \
             sed -i '0,/<manifest[^>]*>/s//&\n    <uses-permission android:name="android.permission.INTERNET"\/>/' $f
 
       - name: Build APK
-        working-directory: me_app
+        working-directory: ${{ env.APP_DIR }}
         run: |
           flutter pub get
           flutter build apk --release --no-shrink
@@ -41,5 +53,4 @@ jobs:
       - uses: actions/upload-artifact@v4
         with:
           name: me-app-apk
-          path: me_app/build/app/outputs/flutter-apk/app-release.apk
-          
+          path: ${{ env.APP_DIR }}/build/app/outputs/flutter-apk/app-release.apk
