@@ -9,18 +9,21 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
-      - name: Giải nén project (tự tìm file zip)
+      - name: Giải nén project (kiểm tra zip)
         run: |
           echo "Các file trong repo:"; ls -la
-          zip_file="$(ls ./*.zip 2>/dev/null | head -1)"
-          if [ -z "$zip_file" ]; then
-            echo "KHÔNG THẤY FILE .zip Ở THƯ MỤC GỐC REPO"; exit 1
+          count="$(ls ./*.zip 2>/dev/null | wc -l)"
+          if [ "$count" -ne 1 ]; then
+            echo "LỖI: repo đang có $count file .zip. Hãy xoá hết, chỉ giữ 1 file zip MỚI NHẤT."; ls ./*.zip; exit 1
           fi
+          zip_file="$(ls ./*.zip)"
           echo "Dùng file: $zip_file"
           unzip -q -o "$zip_file" -d project
           pub="$(find project -name pubspec.yaml | head -1)"
-          if [ -z "$pub" ]; then
-            echo "KHÔNG THẤY pubspec.yaml TRONG FILE ZIP"; exit 1
+          if [ -z "$pub" ]; then echo "LỖI: KHÔNG THẤY pubspec.yaml TRONG ZIP"; exit 1; fi
+          echo "=== Thư viện trong pubspec.yaml ==="; grep -A8 '^dependencies:' "$pub"
+          if grep -q youtube_player "$pub"; then
+            echo "LỖI: ĐÂY LÀ ZIP CŨ (còn youtube_player). Hãy tải lại me_app_flutter.zip mới nhất."; exit 1
           fi
           echo "APP_DIR=$(dirname "$pub")" >> "$GITHUB_ENV"
 
@@ -43,6 +46,19 @@ jobs:
           f=android/app/src/main/AndroidManifest.xml
           grep -q 'android.permission.INTERNET' $f || \
             sed -i '0,/<manifest[^>]*>/s//&\n    <uses-permission android:name="android.permission.INTERNET"\/>/' $f
+
+      - name: Tắt lint của bản release (lint đang bị crash)
+        working-directory: ${{ env.APP_DIR }}
+        run: |
+          f=android/app/build.gradle.kts
+          [ -f "$f" ] || f=android/app/build.gradle
+          if [[ "$f" == *.kts ]]; then
+            block='    lint {\n        checkReleaseBuilds = false\n        abortOnError = false\n    }'
+          else
+            block='    lint {\n        checkReleaseBuilds false\n        abortOnError false\n    }'
+          fi
+          sed -i "0,/^android {/s//android {\n$block/" "$f"
+          echo "--- $f ---"; grep -n -B1 -A4 "lint {" "$f"
 
       - name: Build APK
         working-directory: ${{ env.APP_DIR }}
